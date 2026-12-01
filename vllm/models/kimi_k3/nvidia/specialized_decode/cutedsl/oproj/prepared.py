@@ -241,3 +241,11 @@ class PreparedOproj:
             codes[0](x, self.wview, *self.head, s)
             codes[1](self.box, *rows)
         return out, prefix, blocks
+
+
+# kopt-oproj (srt-slurm configs/kopt/f4c9618/kopt-oproj): KOPT_OPROJ=1 routes the TP16 B8 fused kernel to
+# oproj_kopt (kda/tasks/oproj_ctx_tp16 @ 004554f, bitwise vs Base). Unset or 0: this module is stock.
+if os.environ.get("KOPT_OPROJ") == "1":
+    from .oproj_kopt import install as _kopt_install
+
+    _kopt_install(PreparedOproj)

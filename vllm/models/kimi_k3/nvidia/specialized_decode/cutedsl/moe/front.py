@@ -653,3 +653,11 @@ class SharedFront:
         shared = self.down.run(views[4], views[5])
         tail.push(shared)
         return shared, None
+
+
+# kopt-front (srt-slurm configs/kopt/f4c9618/kopt-front): KOPT_FRONT=1 routes SharedFront's TP16 B8 front and
+# shared expert to front_kopt (kda/tasks/moe_front_ctx_tp16 @ b78d6ff, bitwise vs Base). Unset or 0: stock.
+if os.environ.get("KOPT_FRONT") == "1":
+    from .front_kopt.adapter import install as _kopt_front_install
+
+    _kopt_front_install(SharedFront, SHARED_TACTICS, batch_table)

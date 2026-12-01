@@ -1,0 +1,1 @@
+"""Vendored from the image (vllm f4c96184b, models/kimi_k3/nvidia/specialized_decode/cutedsl/dsa): front.py (IndexFront), indexer.py (IndexerScore, IndexerLocalTopk), topk_exchange.py (ExchangeMerge), index.py (MXFP4 key/query helpers). Relative imports of other cutedsl packages are rewritten to absolute vLLM imports; dsa-local ones stay relative."""

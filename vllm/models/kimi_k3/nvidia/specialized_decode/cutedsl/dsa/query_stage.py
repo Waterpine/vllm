@@ -323,6 +323,14 @@ def compile_index(batch, heads, pitch, index_kv):
     return cute.compile(index, *i_args, make_fake_stream())
 
 
+# kopt-indexer (srt-slurm configs/kopt/f4c9618/kopt-indexer): KOPT_INDEXER=1 runs the TP16 x DCP16 8-row indexer
+# chain (IndexFront here, the scorer / select / merge in IndexerStage.merge_rows) from indexer_kopt (kda/tasks/
+# dsa_indexer_ctx_tp16 @ 0adee71, bit-exact vs Base). Unset or 0: stock.
+_KOPT_INDEXER = os.environ.get("KOPT_INDEXER") == "1"
+if _KOPT_INDEXER:
+    from .indexer_kopt import glue as _kopt_idx_glue
+
+
 class QueryStage:
     """One layer's query stage. `scratch`: the shared rows (BF16 query, q_c,
     indexer projection, FP8 indexer query, head weights); `fp8`: a per-tensor FP8
@@ -374,6 +382,9 @@ class QueryStage:
             self.q_rows = q_rows_buffer(device, max(pitches), q_b.shape[0])
             if any(absorb_bmm(self.heads, b) for b in split):
                 absorb_rows(device, max(pitches), self.heads)
+        if _KOPT_INDEXER:
+            eps = wrapper.q_a_layernorm.variance_epsilon
+            _kopt_idx_glue.register_query_stage(self, eps, knorm.eps)
 
     def run_query(self, kernel, projected, cache, slots, publish=()):
         """MlaQuery: query rows, the KV insert at `slots` and q_c (`publish`:
@@ -414,6 +425,9 @@ class QueryStage:
         """The fused index front: the FP8 indexer query and head weights straight
         from the packed rows (`normalized`: from the q_c rows), and the key into
         the indexer cache."""
+        if _KOPT_INDEXER and not normalized:
+            if _kopt_idx_glue.try_front(self, projected, index_slots):
+                return
         batch, s = projected.shape[0], stream(self.device)
         rows = to_cute(self.q_fp8[:batch]), to_cute(self.head_w[:batch], 4)
         key = to_cute(self.indexer.k_cache.kv_cache), to_cute(index_slots[:batch], 8)

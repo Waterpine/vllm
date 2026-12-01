@@ -81,6 +81,8 @@ class PreparedMoE:
         # Batches whose experts prefetch the next layer's attention weights in-kernel
         # (runtime.prefetch.EXPERTS_AHEAD): their (address, bytes) table.
         self.ahead: dict[int, torch.Tensor] = {}
+        if hasattr(experts, "kopt_attach_shared"):  # kopt-experts (KOPT_EXPERTS=1)
+            experts.kopt_attach_shared(front.down.weight)
         for b in state.batches:
             _, expanded, buffers = state.views[b]
             publish, planned = tail.publish.get(b, ()), front.planned(b)

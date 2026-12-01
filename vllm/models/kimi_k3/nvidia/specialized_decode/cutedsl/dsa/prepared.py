@@ -738,3 +738,14 @@ class PreparedDsa:
             return out
         value(to_cute(latent[:, : self.heads]), uv, gate, lens, to_cute(out), s)
         return out
+
+
+# --- kopt-dsasp (KOPT_DSASP=1): fused SparseDcpDecodePx + DcpValue (KDA dsa_sparse_dcp_tp16 bf32614), bit-exact,
+# at DCP16 one-request B8 verify (SA c1).
+if __import__("os").environ.get("KOPT_DSASP", "0") == "1":
+    import sys as _kopt_sys
+
+    from . import dsasp_kopt as _kopt_dsasp
+
+    _kopt_dsasp.install(_kopt_sys.modules[__name__])
+    print(f"=== kopt-dsasp: KOPT_DSASP=1, PreparedDsa.run_dcp runs the fused kernel at DCP16 B8 ({_kopt_dsasp.LIB_DIR})", flush=True)

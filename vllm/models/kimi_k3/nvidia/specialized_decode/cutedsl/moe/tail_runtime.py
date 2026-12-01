@@ -383,3 +383,13 @@ class PreparedTail:
         if consume(out) is not out:
             raise RuntimeError("The tail output must be consumed from its mailbox ring")
         return out
+
+
+# --- kopt-tail (KOPT_TAIL=1): FastTail7 (KDA moe_tail_exact_tp16 c66f71e) for TP16 PUB8 B5-8, bit-identical.
+if os.environ.get("KOPT_TAIL", "0") == "1":
+    import sys as _kopt_sys
+
+    from . import tail_kopt as _kopt_tail
+
+    _kopt_tail.install(_kopt_sys.modules[__name__])
+    print("=== kopt-tail: KOPT_TAIL=1, MoeTailWeights runs FastTail7 at TP16 PUB8 B5-8", flush=True)

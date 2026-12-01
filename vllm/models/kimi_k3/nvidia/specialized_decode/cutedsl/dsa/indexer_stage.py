@@ -14,6 +14,7 @@ With the fused DCP indexer (`fused`, indexer.py) the scoring is its scorer (the
 same logits layout) and, packed, its select also takes the local top-N (the
 merge's B' rows), so the merge only all-gathers and selects."""
 
+import os
 from typing import Any
 
 import torch
@@ -21,6 +22,12 @@ import torch
 from vllm.utils.torch_utils import _encode_layer_name
 
 from .index import DIM, fp4_query_views, is_fp4_cache
+
+
+# kopt-indexer: KOPT_INDEXER=1 (see query_stage.py). Unset or 0: stock.
+_KOPT_INDEXER = os.environ.get("KOPT_INDEXER") == "1"
+if _KOPT_INDEXER:
+    from .indexer_kopt import glue as _kopt_idx_glue
 
 
 class IndexerStage:
@@ -49,6 +56,17 @@ class IndexerStage:
         self.fused = None
         # MXFP4 keys and query (indexer_kv_dtype="mxfp4", kimi_k3_indexer_uses_fp4).
         self.fp4 = indexer.use_fp4_cache
+
+    @property
+    def fused(self):
+        return self._fused
+
+    @fused.setter
+    def fused(self, value):
+        """kopt-indexer: PreparedDsa.prepare_cache assigns the FusedIndexer: prepare this layer's kopt handle."""
+        self._fused = value
+        if _KOPT_INDEXER:
+            _kopt_idx_glue.on_fused(self, value)
 
     def query(self, q_fp8, rows):
         """The stock op's (query, its scales or None) of the first `rows` rows:
@@ -121,6 +139,10 @@ class IndexerStage:
             dcp_topk_merge_rows,
         )
 
+        if _KOPT_INDEXER:
+            done = _kopt_idx_glue.try_merge(self, metadata, stride_rows, batch, q)
+            if done is not None:
+                return done
         indexer, n = self.indexer, self.local_topk
         index_md: Any = get_forward_context().attn_metadata[indexer.k_cache.prefix]
         decode, rows = index_md.decode, index_md.num_decode_tokens

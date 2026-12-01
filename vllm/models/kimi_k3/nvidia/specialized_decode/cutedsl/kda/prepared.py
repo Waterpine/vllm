@@ -373,3 +373,17 @@ class PreparedKda:
         views = tuple(to_cute(t, 16) for t in tensors)
         self.kernels[key](*views[:13], *self.scalars, *views[13:], stream(self.device))
         return out
+
+
+# --- kopt-kdacore2 (KOPT_KDACORE=1, setup set kopt-beatsa2): KDA kda_core_ctx_tp16 d579cc0's verify core
+# (kernel_kopt2.KdaSplitB, Base's geometry) + 8f6d684's fenced grouped CUDA flush, bit-exact, at TP16 one-request
+# q = 8 (SA c1).
+if __import__("os").environ.get("KOPT_KDACORE", "0") == "1":
+    import sys as _kopt_sys
+
+    from . import commit as _kopt_commit
+    from . import kdacore2_kopt as _kopt_kda
+
+    _kopt_kda.install(_kopt_sys.modules[__name__], _kopt_commit)
+    print(f"=== kopt-kdacore2: KOPT_KDACORE=1, PreparedKda (1, 8) runs kernel_kopt2.KdaSplitB, flush_merged the "
+          f"fenced CUDA flush ({_kopt_kda.library().kopt_path})", flush=True)

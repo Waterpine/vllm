@@ -328,3 +328,39 @@ class PersistentExperts:
         tail = (to_cute(ahead, 16),) if self.ahead.get(batch) else ()
         code(*args, c.Int32(batch), *self.scalars, *box, *tail, stream(self.device))
         return out
+
+
+# --- kopt-experts3 (KOPT_EXPERTS=1, setup set kopt-beatsa4): the routed experts of the KDA chases, bit-identical to
+# the above at TP16 B8 (batches other than 8 keep Base's code). KOPT_EXPERTS3=1: round 4's moe_experts_ctx3_tp16
+# (a156b6d / 58550ad: experts2 + claim at FC1 stage 9 (KDA_CLAIM_FC1=9) + first-tile L2 hint for token 0's units
+# (KDA_FIRST_PF=41)); else round 2's moe_experts_ctx_tp16 (c6e1ab2, kopt-experts2). Every name of this module is
+# rebound to the chosen experts_runtime_kopt{2,3}'s.
+if os.environ.get("KOPT_EXPERTS", "0") == "1":
+    if os.environ.get("KOPT_EXPERTS3", "0") == "1":
+        from .experts_runtime_kopt3 import *  # noqa: F401,F403,E402
+        from . import experts_runtime_kopt3 as _kopt_rt  # noqa: E402
+        from . import experts_kopt3 as _kopt_ex  # noqa: E402
+        _kopt_name = "kopt-experts3"
+    else:
+        from .experts_runtime_kopt2 import *  # noqa: F401,F403,E402
+        from . import experts_runtime_kopt2 as _kopt_rt  # noqa: E402
+        from . import experts_kopt2 as _kopt_ex  # noqa: E402
+        _kopt_name = "kopt-experts2"
+
+    class PersistentExperts(_kopt_rt.PersistentExperts):  # noqa: F811
+        def kopt_attach_shared(self, down):
+            """The shared expert's down weight [7168, 384] BF16 (KDA_SHPF=1 only: L2-prefetched in the B8 prologue)."""
+            self.kopt_shared_down = down
+            self.shared_table = torch.tensor(
+                [[down.data_ptr(), down.numel() * down.element_size()], [0, 0]],
+                dtype=torch.int64, device=down.device)
+            self.shared_view = to_cute(self.shared_table, 16)
+
+    scratch = _kopt_rt.scratch  # noqa: F811
+
+    print(f"=== {_kopt_name}: KOPT_EXPERTS=1, routed experts from {_kopt_rt.__name__.rsplit('.', 1)[-1]} (B8 grid "
+          f"{os.environ.get('KDA_GRIDS', '8:136')}, LATESKIP={os.environ.get('KDA_AHEAD_LATESKIP', '32')}, "
+          f"CLAIM_FC1={os.environ.get('KDA_CLAIM_FC1', '9' if _kopt_name == 'kopt-experts3' else '-')}, "
+          f"FIRST_PF={os.environ.get('KDA_FIRST_PF', '41' if _kopt_name == 'kopt-experts3' else '-')}, "
+          f"SHPF={_kopt_ex.SHPF}, AHEAD_EARLY={_kopt_ex.AHEAD_EARLY}, features at {_kopt_ex.FEATURE_BATCHES})",
+          flush=True)
