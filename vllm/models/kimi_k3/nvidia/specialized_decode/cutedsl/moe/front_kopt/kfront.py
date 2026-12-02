@@ -1389,6 +1389,14 @@ class FrontFused:
         raw = cute.make_rmem_tensor(8, c.Float32)
         for i in c.range_constexpr(8):
             raw[i] = offsets[i]
+            if it == 0:
+                # Warm pass: distinct dummy logits (one high key per lane group) instead of the bias, so a constant
+                # bias (e.g. vLLM's synthetic routing fixture zeroing it) cannot tie all 896 warm keys and send the
+                # warm ranking down the O(n^2) path (9.6 -> 171 us per call). The real pass is unchanged.
+                raw[i] = c.Float32(4 * (tid + 128 * (i // 4)) + i % 4) * c.Float32(1.0 / 1024)
+                if cutlass.const_expr(i == 0):
+                    if tid < 32:
+                        raw[i] = c.Float32(8.0) + c.Float32(lane) * c.Float32(1.0 / 32)
         arr = allq
         if cutlass.const_expr(self.stamp):
             if (tid == 0) & (it == 1):

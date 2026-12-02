@@ -5,8 +5,8 @@
 // independent groups of four key splits. Two merge clusters each handle three local heads, one row per CTA.
 //
 // Attention CTA (Base's SparseDcpDecodePx numerics):
-//   before the PDL wait: barriers; the q rows of its 32 heads (FP8, row pitch 592) and the owners' mailbox
-//   addresses copied with cp.async and NOT waited on (a blocking load here kept the CTAs from reaching the wait,
+//   before the PDL wait: barriers; the owners' mailbox addresses copied with cp.async and NOT waited on (the q
+//   rows of its 32 heads are copied right after the wait: see attention()) (a blocking load here kept the CTAs from reaching the wait,
 //   and from releasing the successor, until ~0.85 us after the inputs were ready). The mailbox addresses (cold in
 //   HBM) have their own barrier, waited only at the push: on the q barrier they held up the QK warps' q conversion,
 //   and with it the rows staging and the whole gather (turn 17: -1.6%). The successor is released right after
@@ -576,16 +576,6 @@ DEVI void attention(const Params& p, uint8_t* smem, int cta) {
   constexpr int QN = 32 * (ROW / 16);  // 16-byte chunks of the tile's q rows
   constexpr int QK = (QN + THREADS - 1) / THREADS;
   __syncthreads();  // qbar initialized
-  // q rows -> FP8 at OFF_Q (row pitch QSP); not waited on before the PDL wait. The QK warps convert their own A
-  // fragments into registers after the gather is issued (no F16 copy of q in shared memory).
-#pragma unroll
-  for (int k = 0; k < QK; ++k) {
-    const int i = tid + k * THREADS;
-    if (i < QN)
-      cp_async16(sbase + OFF_Q + (i / (ROW / 16)) * QSP + (i % (ROW / 16)) * 16,
-                 qrows + (i / (ROW / 16)) * ROW + (i % (ROW / 16)) * 16);
-  }
-  cp_async_arrive_noinc(qbar);
   // the owners' mailbox addresses: cold in HBM after the step's traffic, and needed only at the push. On their own
   // barrier, issued after this thread's q arrive (which tracks every prior copy of the thread): qbar then completes
   // as soon as the q rows land from L2, instead of after this HBM round trip.
@@ -597,6 +587,19 @@ DEVI void attention(const Params& p, uint8_t* smem, int cta) {
   cluster_arrive_relaxed();  // barriers armed: matched by the wait before the first P exchange
   stamp(p, cta, 1);
   pdl_wait();
+  // q rows -> FP8 at OFF_Q (row pitch QSP), issued after the PDL wait: the q mailbox is filled by every rank's
+  // MlaQuery multicast, which is complete only once QueryWait is. Issued before the wait, the copies raced the
+  // last heads' arrival whenever the merge (the PDL primary) ended before QueryWait (with kopt-indexer), and graph
+  // replays of the same step diverged. The QK warps convert their own A fragments into registers after the gather
+  // is issued (no F16 copy of q in shared memory).
+#pragma unroll
+  for (int k = 0; k < QK; ++k) {
+    const int i = tid + k * THREADS;
+    if (i < QN)
+      cp_async16(sbase + OFF_Q + (i / (ROW / 16)) * QSP + (i % (ROW / 16)) * 16,
+                 qrows + (i / (ROW / 16)) * ROW + (i % (ROW / 16)) * 16);
+  }
+  cp_async_arrive_noinc(qbar);
   // Release the successor right after the wait (turn 11, after q moved to registers; paired bench vs releasing
   // once the KV rows landed: -2.2%; before the wait: -1.2% only; after QK: +3%; the faithful whole-SM model is
   // neutral). Its first clusters then spread their weight loads over our whole kernel, and its late clusters
